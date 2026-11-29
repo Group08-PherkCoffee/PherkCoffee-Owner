@@ -1,3 +1,9 @@
+# PherkCoffee Owner
+
+Run the authoritative Shelf/MySQL API from `pherkcoffee_customer` and point this Flutter app at it with `--dart-define=PHERK_API_BASE_URL=<shared-url>`. Sign in with an active manager assignment. Use `10.0.2.2` from the Android emulator, loopback from the iOS simulator or local web, and a reachable HTTPS URL for releases. This repository's SQLite server is a legacy test/demo fixture.
+
+The original Sprint 2 specification follows.
+
     # PherkCoffee Sprint 2 Development Specification
 
     > The implemented local setup, review credentials, safe reset command, and

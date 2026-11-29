@@ -1,377 +1,121 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:fl_chart/fl_chart.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'design.dart';
+import '../core/account_validation.dart';
 import '../core/api_client.dart';
 import '../purchases/data/purchase_repository.dart';
 import '../purchases/presentation/purchase_entry_form.dart';
 import '../rewards/data/reward_repository.dart';
 import '../rewards/presentation/manage_rewards_page.dart';
 
-const coffee = Color(0xFF432A20);
-const rust = Color(0xFFAE4024);
-const cream = Color(0xFFF9F4EC);
-const paper = Color(0xFFFFFCF7);
-const green = Color(0xFF37745C);
+part 'owner_auth.dart';
+part 'owner_workspace.dart';
+part 'owner_staff.dart';
+part 'owner_reporting.dart';
+part 'owner_charts.dart';
+
+const coffee = PherkColors.espresso;
+const rust = PherkColors.caramel;
+const cream = PherkColors.white;
+const paper = PherkColors.white;
+const green = PherkColors.success;
 
 class PherkCoffeeApplication extends StatefulWidget {
-  const PherkCoffeeApplication({
-    super.key,
-    required this.baseUri,
-    this.initialToken,
-  });
-  final Uri baseUri;
-  final String? initialToken;
+  const PherkCoffeeApplication({super.key, required this.api});
+  final ApiClient api;
 
   @override
   State<PherkCoffeeApplication> createState() => _PherkCoffeeApplicationState();
 }
 
+typedef _ManagedCafe = ({int id, String name});
+
 class _PherkCoffeeApplicationState extends State<PherkCoffeeApplication> {
-  late final ApiClient api = ApiClient(
-    widget.baseUri,
-    token: widget.initialToken,
-  );
-  Map<String, dynamic>? user;
-  bool loading = true;
+  ApiClient get api => widget.api;
+  final navigator = GlobalKey<NavigatorState>();
+  final messenger = GlobalKey<ScaffoldMessengerState>();
+  List<_ManagedCafe> cafes = const [];
+  String? authNotice;
 
   @override
   void initState() {
     super.initState();
-    _restore();
+    api.onSessionExpired = _expireSession;
   }
 
-  Future<void> _restore() async {
-    if (api.token != null && api.token!.isNotEmpty) {
-      try {
-        user = (await api.get('/api/v1/me'))['user'] as Map<String, dynamic>;
-      } catch (_) {
+  @override
+  void dispose() {
+    api.onSessionExpired = null;
+    super.dispose();
+  }
+
+  void _expireSession() {
+    if (mounted && cafes.isNotEmpty) {
+      _clearWorkspace('Your session ended. Sign in again.');
+    }
+  }
+
+  void _clearWorkspace(String? notice) {
+    navigator.currentState?.popUntil((route) => route.isFirst);
+    messenger.currentState?.clearSnackBars();
+    setState(() {
+      cafes = const [];
+      authNotice = notice;
+    });
+  }
+
+  Future<void> _signOut() async {
+    final session = api.token;
+    String? notice;
+    try {
+      await api.delete('/api/v1/sessions/current');
+    } on ApiError catch (error) {
+      if (error.status != 401) {
+        notice =
+            'Signed out on this device. The server could not confirm sign-out.';
+      }
+    } finally {
+      if (api.token == session || api.token == null) {
         api.token = null;
+        if (mounted) _clearWorkspace(notice);
       }
     }
-    if (mounted) setState(() => loading = false);
   }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'PherkCoffee',
-    theme: ThemeData(
-      useMaterial3: true,
-      scaffoldBackgroundColor: cream,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: rust,
-        primary: rust,
-        secondary: coffee,
-        surface: paper,
-      ),
-      textTheme: const TextTheme(
-        displayLarge: TextStyle(
-          fontFamily: 'Georgia',
-          fontWeight: FontWeight.w700,
-          color: coffee,
-        ),
-        displaySmall: TextStyle(
-          fontFamily: 'Georgia',
-          fontWeight: FontWeight.w700,
-          color: coffee,
-        ),
-        headlineMedium: TextStyle(
-          fontFamily: 'Georgia',
-          fontWeight: FontWeight.w700,
-          color: coffee,
-        ),
-        titleLarge: TextStyle(fontWeight: FontWeight.w800, color: coffee),
-        bodyLarge: TextStyle(color: Color(0xFF624D43)),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFE4D8CC)),
-        ),
-      ),
-      cardTheme: CardThemeData(
-        color: paper,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFFE7DDD2)),
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(120, 52),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
-        ),
-      ),
-    ),
-    home: loading
-        ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-        : user == null
-        ? AuthPage(
+    navigatorKey: navigator,
+    scaffoldMessengerKey: messenger,
+    theme: pherkTheme(),
+    themeMode: ThemeMode.light,
+    home: cafes.isEmpty
+        ? _AuthPage(
             api: api,
-            onSignedIn: (value) => setState(() => user = value),
-          )
-        : RoleHome(
-            api: api,
-            user: user!,
-            onLogout: () async {
-              try {
-                await api.delete('/api/v1/sessions/current');
-              } catch (_) {}
-              api.token = null;
-              setState(() => user = null);
+            initialNotice: authNotice,
+            onSignedIn: (value, notice) {
+              setState(() {
+                cafes = value;
+                authNotice = null;
+              });
+              if (notice != null) {
+                messenger.currentState?.showSnackBar(
+                  SnackBar(content: Text(notice)),
+                );
+              }
             },
-          ),
+          )
+        : _OwnerHome(api: api, cafes: cafes, onLogout: _signOut),
   );
-}
-
-class AuthPage extends StatefulWidget {
-  const AuthPage({super.key, required this.api, required this.onSignedIn});
-  final ApiClient api;
-  final ValueChanged<Map<String, dynamic>> onSignedIn;
-  @override
-  State<AuthPage> createState() => _AuthPageState();
-}
-
-class _AuthPageState extends State<AuthPage> {
-  final email = TextEditingController(text: 'customer@demo.test');
-  final password = TextEditingController(text: 'Coffee123!');
-  final name = TextEditingController();
-  bool register = false;
-  bool busy = false;
-  String? error;
-
-  Future<void> submit() async {
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      if (register) {
-        await widget.api.post('/api/v1/accounts', {
-          'name': name.text,
-          'email': email.text,
-          'password': password.text,
-        });
-      }
-      final response = await widget.api.post('/api/v1/sessions', {
-        'email': email.text,
-        'password': password.text,
-      });
-      widget.api.token = response['token'] as String;
-      widget.onSignedIn(response['user'] as Map<String, dynamic>);
-    } catch (e) {
-      setState(
-        () =>
-            error = e is ApiError ? e.message : 'Could not connect to the API.',
-      );
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Brand(),
-                  const SizedBox(height: 30),
-                  Text(
-                    register ? 'Create your account' : 'Welcome back',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    register
-                        ? 'Join neighborhood cafe rewards.'
-                        : 'Sign in as a customer, cashier, or manager.',
-                  ),
-                  const SizedBox(height: 24),
-                  if (register) ...[
-                    TextField(
-                      controller: name,
-                      decoration: const InputDecoration(labelText: 'Name'),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextField(
-                    controller: email,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(labelText: 'Email'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: password,
-                    obscureText: true,
-                    onSubmitted: (_) => submit(),
-                    decoration: const InputDecoration(labelText: 'Password'),
-                  ),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 14),
-                      child: Text(
-                        error!,
-                        style: const TextStyle(color: Colors.red),
-                      ),
-                    ),
-                  const SizedBox(height: 18),
-                  FilledButton(
-                    onPressed: busy ? null : submit,
-                    child: Text(
-                      busy
-                          ? 'Please wait…'
-                          : register
-                          ? 'Register and sign in'
-                          : 'Sign in',
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => setState(() {
-                            register = !register;
-                            error = null;
-                          }),
-                    child: Text(
-                      register
-                          ? 'Already have an account? Sign in'
-                          : 'New customer? Create an account',
-                    ),
-                  ),
-                  if (!register) ...[
-                    const Divider(height: 30),
-                    const Text(
-                      'Review accounts · password Coffee123!',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 6,
-                      children: [
-                        for (final item in const [
-                          ('Customer', 'customer@demo.test'),
-                          ('Cashier', 'cashier@demo.test'),
-                          ('Manager', 'owner@demo.test'),
-                        ])
-                          ActionChip(
-                            label: Text(item.$1),
-                            onPressed: () =>
-                                setState(() => email.text = item.$2),
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class RoleHome extends StatefulWidget {
-  const RoleHome({
-    super.key,
-    required this.api,
-    required this.user,
-    required this.onLogout,
-  });
-  final ApiClient api;
-  final Map<String, dynamic> user;
-  final VoidCallback onLogout;
-  @override
-  State<RoleHome> createState() => _RoleHomeState();
-}
-
-class _RoleHomeState extends State<RoleHome> {
-  late String role;
-  late int cafeId;
-  @override
-  void initState() {
-    super.initState();
-    final roles = widget.user['roles'] as List<dynamic>? ?? const [];
-    role = roles.isEmpty
-        ? 'customer'
-        : (roles.first as Map<String, dynamic>)['role'] == 'manager'
-        ? 'manager'
-        : 'cashier';
-    cafeId = roles.isEmpty
-        ? 1
-        : (roles.first as Map<String, dynamic>)['cafeId'] as int;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final roles = widget.user['roles'] as List<dynamic>? ?? const [];
-    final cafeName = switch (cafeId) {
-      1 => 'Bloom & Bean',
-      2 => 'Riverstone Cafe',
-      3 => 'Sunday Roast',
-      _ => 'Cafe $cafeId',
-    };
-    return Scaffold(
-      body: switch (role) {
-        'cashier' => CashierWorkspace(
-          api: widget.api,
-          cafeId: cafeId,
-          cafeName: cafeName,
-        ),
-        'manager' => ManagerWorkspace(
-          api: widget.api,
-          cafeId: cafeId,
-          cafeName: cafeName,
-        ),
-        _ => CustomerHome(api: widget.api),
-      },
-      floatingActionButton: PopupMenuButton<String>(
-        tooltip: 'Account and role',
-        onSelected: (value) {
-          if (value == 'logout') {
-            widget.onLogout();
-          } else {
-            setState(() => role = value);
-          }
-        },
-        itemBuilder: (_) => [
-          const PopupMenuItem(value: 'customer', child: Text('Customer view')),
-          if (roles.any(
-            (r) => (r as Map)['role'] == 'staff' || r['role'] == 'manager',
-          ))
-            const PopupMenuItem(value: 'cashier', child: Text('Cashier view')),
-          if (roles.any((r) => (r as Map)['role'] == 'manager'))
-            const PopupMenuItem(value: 'manager', child: Text('Manager view')),
-          const PopupMenuDivider(),
-          const PopupMenuItem(value: 'logout', child: Text('Sign out')),
-        ],
-        child: const CircleAvatar(
-          backgroundColor: rust,
-          foregroundColor: Colors.white,
-          child: Icon(Icons.person_outline),
-        ),
-      ),
-    );
-  }
 }
 
 class CustomerHome extends StatefulWidget {
@@ -620,7 +364,7 @@ class _CafeDetailState extends State<CafeDetail> {
                       '${cafe['pointsBalance']} pts',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontFamily: 'Georgia',
+                        fontFamily: 'Jakarta',
                         fontSize: 42,
                         fontWeight: FontWeight.bold,
                       ),
@@ -1102,205 +846,6 @@ class _CashierWorkspaceState extends State<CashierWorkspace> {
   );
 }
 
-class ManagerWorkspace extends StatefulWidget {
-  const ManagerWorkspace({
-    super.key,
-    required this.api,
-    required this.cafeId,
-    required this.cafeName,
-  });
-  final ApiClient api;
-  final int cafeId;
-  final String cafeName;
-  @override
-  State<ManagerWorkspace> createState() => _ManagerWorkspaceState();
-}
-
-class _ManagerWorkspaceState extends State<ManagerWorkspace> {
-  bool rewards = false;
-  late Future<Map<String, dynamic>> future = load();
-  final rate = TextEditingController();
-  String mode = 'FLOOR';
-  Future<Map<String, dynamic>> load() async {
-    final dashboard = await widget.api.get(
-      '/api/v1/cafes/${widget.cafeId}/dashboard',
-    );
-    final rule = await widget.api.get(
-      '/api/v1/cafes/${widget.cafeId}/earning-rule',
-    );
-    final r = rule['earningRule'] as Map<String, dynamic>;
-    rate.text = '${r['pointsPerDollar']}';
-    mode = r['roundingMode'] as String;
-    return dashboard;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (rewards) {
-      return Stack(
-        children: [
-          ManageRewardsPage(
-            repository: HttpRewardRepository(
-              baseUri: widget.api.baseUri,
-              sessionToken: widget.api.token ?? '',
-            ),
-            cafeId: widget.cafeId,
-            cafeName: widget.cafeName,
-          ),
-          Positioned(
-            top: 12,
-            right: 12,
-            child: IconButton.filledTonal(
-              onPressed: () => setState(() => rewards = false),
-              icon: const Icon(Icons.dashboard_outlined),
-              tooltip: 'Overview',
-            ),
-          ),
-        ],
-      );
-    }
-    return StaffShell(
-      title: 'Manager workspace',
-      cafeName: widget.cafeName,
-      selected: 'Overview',
-      secondary: 'Rewards',
-      onSecondary: () => setState(() => rewards = true),
-      children: [
-        const Text(
-          'BLOOM & BEAN / LOYALTY',
-          style: TextStyle(color: rust, fontWeight: FontWeight.bold),
-        ),
-        Text(
-          'Loyalty overview',
-          style: Theme.of(context).textTheme.displaySmall,
-        ),
-        const Text('See how customers are earning and using rewards.'),
-        const SizedBox(height: 26),
-        FutureBuilder<Map<String, dynamic>>(
-          future: future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return ErrorState(
-                error: snapshot.error,
-                retry: () => setState(() => future = load()),
-              );
-            }
-            final data = snapshot.data!;
-            final m = data['metrics'] as Map<String, dynamic>;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 14,
-                  children: [
-                    MetricCard('Total members', m['totalMembers']),
-                    MetricCard('Recorded purchases', m['recordedPurchases']),
-                    MetricCard('Points issued', m['totalPointsIssued']),
-                    MetricCard('Rewards redeemed', m['confirmedRedemptions']),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Earning rule',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 12,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: 220,
-                              child: TextField(
-                                controller: rate,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                ],
-                                decoration: const InputDecoration(
-                                  labelText: 'Points per dollar',
-                                ),
-                              ),
-                            ),
-                            DropdownButton<String>(
-                              value: mode,
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'FLOOR',
-                                  child: Text('FLOOR'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'HALF_UP',
-                                  child: Text('HALF_UP'),
-                                ),
-                              ],
-                              onChanged: (v) => setState(() => mode = v!),
-                            ),
-                            FilledButton(
-                              onPressed: () async {
-                                try {
-                                  await widget.api.put(
-                                    '/api/v1/cafes/${widget.cafeId}/earning-rule',
-                                    {
-                                      'pointsPerDollar': int.tryParse(
-                                        rate.text,
-                                      ),
-                                      'roundingMode': mode,
-                                    },
-                                  );
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Earning rule saved.'),
-                                      ),
-                                    );
-                                  }
-                                } catch (e) {
-                                  if (context.mounted) showError(context, e);
-                                }
-                              },
-                              child: const Text('Save rule'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Recent activity',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                ...(data['recentActivity'] as List<dynamic>).map(
-                  (a) => ListTile(
-                    title: Text(a['description'] as String),
-                    subtitle: Text(a['memberId'] as String),
-                    trailing: Text(
-                      '${(a['delta'] as int) > 0 ? '+' : ''}${a['delta']} pts',
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
 class StaffShell extends StatelessWidget {
   const StaffShell({
     super.key,
@@ -1341,7 +886,7 @@ class StaffShell extends StatelessWidget {
                   cafeName,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontFamily: 'Georgia',
+                    fontFamily: 'Jakarta',
                     fontSize: 25,
                     fontWeight: FontWeight.bold,
                   ),
@@ -1403,28 +948,35 @@ class NavPill extends StatelessWidget {
 }
 
 class MetricCard extends StatelessWidget {
-  const MetricCard(this.label, this.value, {super.key});
+  const MetricCard(this.label, this.value, {super.key, required this.color});
   final String label;
   final Object? value;
+  final Color color;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 190,
-    height: 125,
-    child: Card(
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    color: color,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 116),
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label),
-            const Spacer(),
-            Text(
-              '$value',
-              style: const TextStyle(
-                fontFamily: 'Georgia',
-                fontSize: 36,
-                fontWeight: FontWeight.bold,
-                color: coffee,
+            Text(label, style: TextStyle(color: PherkColors.coffeeMuted)),
+            const SizedBox(height: 8),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '$value',
+                style: TextStyle(
+                  fontFamily: 'Jakarta',
+                  fontSize: 28,
+                  fontFeatures: pherkNumerals,
+                  fontWeight: FontWeight.w700,
+                  color: PherkColors.coffeeInk,
+                ),
               ),
             ),
           ],
@@ -1451,13 +1003,19 @@ class Brand extends StatelessWidget {
         child: const Icon(Icons.coffee_outlined, color: Colors.white),
       ),
       const SizedBox(width: 10),
-      Text(
-        'PherkCoffee',
-        style: TextStyle(
-          fontFamily: 'Georgia',
-          fontSize: 23,
-          fontWeight: FontWeight.bold,
-          color: light ? Colors.white : coffee,
+      Flexible(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'PherkCoffee',
+            style: TextStyle(
+              fontFamily: 'Jakarta',
+              fontSize: 23,
+              fontWeight: FontWeight.bold,
+              color: light ? Colors.white : coffee,
+            ),
+          ),
         ),
       ),
     ],
@@ -1594,9 +1152,7 @@ class ErrorState extends StatelessWidget {
           const Icon(Icons.cloud_off, size: 48, color: rust),
           const SizedBox(height: 12),
           Text(
-            error is ApiError
-                ? (error as ApiError).message
-                : 'Could not load data.',
+            apiErrorMessage(error, fallback: 'Could not load data. Try again.'),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 12),
@@ -1630,8 +1186,5 @@ String formatTime(String value) {
 
 void showError(BuildContext context, Object error) =>
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(error is ApiError ? error.message : error.toString()),
-        backgroundColor: rust,
-      ),
+      SnackBar(content: Text(apiErrorMessage(error)), backgroundColor: rust),
     );

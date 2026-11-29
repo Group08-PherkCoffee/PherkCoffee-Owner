@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/api_client.dart';
 import '../data/reward_repository.dart';
 import '../domain/reward.dart';
 
@@ -15,19 +16,32 @@ class ManageRewardsController extends ChangeNotifier {
   List<Reward> rewards = const [];
   String? errorMessage;
   bool isSubmitting = false;
+  bool _disposed = false;
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   Future<void> load() async {
+    if (_disposed || _loading || isSubmitting) return;
+    _loading = true;
     state = RewardsLoadState.loading;
     errorMessage = null;
     notifyListeners();
     try {
       rewards = await repository.getRewards(cafeId);
-      state = rewards.isEmpty ? RewardsLoadState.empty : RewardsLoadState.success;
+      state = rewards.isEmpty
+          ? RewardsLoadState.empty
+          : RewardsLoadState.success;
     } catch (error) {
       state = RewardsLoadState.error;
       errorMessage = _message(error);
     }
-    notifyListeners();
+    _loading = false;
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> create({
@@ -35,12 +49,14 @@ class ManageRewardsController extends ChangeNotifier {
     String? description,
     required int pointsCost,
   }) async {
-    await _submit(() => repository.createReward(
-          cafeId,
-          name: name,
-          description: description,
-          pointsCost: pointsCost,
-        ));
+    await _submit(
+      () => repository.createReward(
+        cafeId,
+        name: name,
+        description: description,
+        pointsCost: pointsCost,
+      ),
+    );
   }
 
   Future<void> edit(
@@ -49,38 +65,41 @@ class ManageRewardsController extends ChangeNotifier {
     String? description,
     required int pointsCost,
   }) async {
-    await _submit(() => repository.updateReward(cafeId, reward.id, {
-          'name': name,
-          'description': description,
-          'pointsCost': pointsCost,
-        }));
+    await _submit(
+      () => repository.updateReward(cafeId, reward.id, {
+        'name': name,
+        'description': description,
+        'pointsCost': pointsCost,
+      }),
+    );
   }
 
   Future<void> setActive(Reward reward, bool active) async {
-    await _submit(() => repository.updateReward(
-          cafeId,
-          reward.id,
-          {'isActive': active},
-        ));
+    await _submit(
+      () => repository.updateReward(cafeId, reward.id, {'isActive': active}),
+    );
   }
 
   Future<void> _submit(Future<Reward> Function() action) async {
+    if (_disposed || _loading || isSubmitting) return;
     isSubmitting = true;
     notifyListeners();
     try {
       final changed = await action();
       rewards = [
+        if (!rewards.any((reward) => reward.id == changed.id)) changed,
         for (final reward in rewards)
           if (reward.id == changed.id) changed else reward,
-        if (!rewards.any((reward) => reward.id == changed.id)) changed,
       ];
-      state = rewards.isEmpty ? RewardsLoadState.empty : RewardsLoadState.success;
+      state = rewards.isEmpty
+          ? RewardsLoadState.empty
+          : RewardsLoadState.success;
     } finally {
       isSubmitting = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   String _message(Object error) =>
-      error is RewardApiException ? error.message : 'Could not load rewards. Please try again.';
+      apiErrorMessage(error, fallback: 'Could not load rewards. Try again.');
 }

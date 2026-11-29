@@ -1,21 +1,18 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'app/full_app.dart';
+import 'core/api_client.dart';
 import 'rewards/data/reward_repository.dart';
 import 'rewards/presentation/manage_rewards_page.dart';
 
 void main() {
-  const baseUrl = String.fromEnvironment(
-    'PHERK_API_BASE_URL',
-    defaultValue: 'http://127.0.0.1:8080',
-  );
-  const sessionToken = String.fromEnvironment('PHERK_SESSION_TOKEN');
-  runApp(
-    PherkCoffeeApplication(
-      baseUri: Uri.parse(baseUrl),
-      initialToken: sessionToken.isEmpty ? null : sessionToken,
-    ),
-  );
+  const configuredUrl = String.fromEnvironment('PHERK_API_BASE_URL');
+  final host = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+      ? '10.0.2.2'
+      : '127.0.0.1';
+  final baseUrl = configuredUrl.isEmpty ? 'http://$host:8080' : configuredUrl;
+  runApp(PherkCoffeeApplication(api: ApiClient(Uri.parse(baseUrl))));
 }
 
 class PherkCoffeeApp extends StatelessWidget {

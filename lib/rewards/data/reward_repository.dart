@@ -1,7 +1,6 @@
-import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 
+import '../../core/api_client.dart';
 import '../domain/reward.dart';
 
 abstract interface class RewardRepository {
@@ -14,54 +13,34 @@ abstract interface class RewardRepository {
     required int pointsCost,
   });
 
-  Future<Reward> updateReward(int cafeId, int rewardId, Map<String, Object?> changes);
+  Future<Reward> updateReward(
+    int cafeId,
+    int rewardId,
+    Map<String, Object?> changes,
+  );
 }
 
-class RewardApiException implements Exception {
-  const RewardApiException(this.message, {this.code, this.fields = const {}});
-
-  final String message;
-  final String? code;
-  final Map<String, String> fields;
-
-  @override
-  String toString() => message;
+class RewardApiException extends ApiError {
+  const RewardApiException(super.message, {super.code, super.fields});
 }
 
 class HttpRewardRepository implements RewardRepository {
   HttpRewardRepository({
-    required this.baseUri,
-    required this.sessionToken,
+    required Uri baseUri,
+    required String sessionToken,
     http.Client? client,
-  }) : _client = client ?? http.Client();
+  }) : this.shared(ApiClient(baseUri, token: sessionToken, httpClient: client));
 
-  final Uri baseUri;
-  final String sessionToken;
-  final http.Client _client;
+  HttpRewardRepository.shared(this._api);
 
-  Map<String, String> get _headers => {
-        'content-type': 'application/json',
-        if (sessionToken.isNotEmpty) 'authorization': 'Bearer $sessionToken',
-      };
+  final ApiClient _api;
 
-  Uri _rewardsUri(int cafeId, [int? rewardId]) => baseUri.replace(
-        path: [
-          ...baseUri.pathSegments.where((segment) => segment.isNotEmpty),
-          'api',
-          'v1',
-          'cafes',
-          '$cafeId',
-          'manage',
-          'rewards',
-          if (rewardId != null) '$rewardId',
-        ].join('/'),
-      );
+  String _path(int cafeId) => '/api/v1/cafes/$cafeId/manage/rewards';
 
   @override
   Future<List<Reward>> getRewards(int cafeId) async {
-    final response = await _client.get(_rewardsUri(cafeId), headers: _headers);
-    final body = _decode(response);
-    return (body['rewards'] as List<dynamic>)
+    final body = await _api.get(_path(cafeId));
+    return (body['rewards'] as List)
         .map((item) => Reward.fromJson(item as Map<String, dynamic>))
         .toList();
   }
@@ -73,16 +52,12 @@ class HttpRewardRepository implements RewardRepository {
     String? description,
     required int pointsCost,
   }) async {
-    final response = await _client.post(
-      _rewardsUri(cafeId),
-      headers: _headers,
-      body: jsonEncode({
-        'name': name,
-        'description': description,
-        'pointsCost': pointsCost,
-      }),
-    );
-    return Reward.fromJson(_decode(response)['reward'] as Map<String, dynamic>);
+    final body = await _api.post(_path(cafeId), {
+      'name': name,
+      'description': description,
+      'pointsCost': pointsCost,
+    });
+    return Reward.fromJson(body['reward'] as Map<String, dynamic>);
   }
 
   @override
@@ -91,30 +66,7 @@ class HttpRewardRepository implements RewardRepository {
     int rewardId,
     Map<String, Object?> changes,
   ) async {
-    final response = await _client.patch(
-      _rewardsUri(cafeId, rewardId),
-      headers: _headers,
-      body: jsonEncode(changes),
-    );
-    return Reward.fromJson(_decode(response)['reward'] as Map<String, dynamic>);
-  }
-
-  Map<String, dynamic> _decode(http.Response response) {
-    Map<String, dynamic> body;
-    try {
-      body = jsonDecode(response.body) as Map<String, dynamic>;
-    } on FormatException {
-      throw const RewardApiException('The server returned an unreadable response.');
-    }
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final error = body['error'] as Map<String, dynamic>?;
-      final rawFields = error?['fields'] as Map<String, dynamic>?;
-      throw RewardApiException(
-        error?['message'] as String? ?? 'The request failed (${response.statusCode}).',
-        code: error?['code'] as String?,
-        fields: rawFields?.map((key, value) => MapEntry(key, value.toString())) ?? const {},
-      );
-    }
-    return body;
+    final body = await _api.patch('${_path(cafeId)}/$rewardId', changes);
+    return Reward.fromJson(body['reward'] as Map<String, dynamic>);
   }
 }
