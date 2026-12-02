@@ -77,7 +77,11 @@ class _AuthPageState extends State<_AuthPage> {
     try {
       if (registering) {
         await widget.api.post('/api/v1/cafes', {
-          'owner': {'name': ownerName.text.trim(), ...credentials},
+          'owner': {
+            if (ownerName.text.trim().isNotEmpty)
+              'name': ownerName.text.trim(),
+            ...credentials,
+          },
           'cafe': {
             'name': cafeName.text.trim(),
             if (location.text.trim().isNotEmpty)
@@ -237,10 +241,14 @@ class _AuthPageState extends State<_AuthPage> {
                         const SizedBox(height: 16),
                         if (registering) ...[
                           _field(
-                            'Owner name',
+                            'Owner name (optional)',
                             'owner.name',
                             ownerName,
-                            validate: validateAccountName,
+                            validate: (value) {
+                              final trimmed = value?.trim() ?? '';
+                              if (trimmed.isEmpty) return null;
+                              return validateAccountName(trimmed);
+                            },
                           ),
                         ],
                         _field(

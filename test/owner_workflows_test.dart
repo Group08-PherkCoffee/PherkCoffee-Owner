@@ -146,6 +146,94 @@ void main() {
     },
   );
 
+  testWidgets('registers a café without an owner name', (tester) async {
+    final bodies = <Map<String, dynamic>>[];
+    final app = _app((request) async {
+      if (request.url.path == '/api/v1/cafes') {
+        bodies.add(_body(request));
+        return _json({
+          'owner': {'id': 9},
+          'cafe': {'id': 43},
+        }, 201);
+      }
+      if (request.url.path.endsWith('/sessions')) return _session();
+      return _overview(request);
+    });
+    await tester.pumpWidget(app);
+    await _openRegistration(tester);
+    await _enter(tester, 'owner.email', 'ari@example.test');
+    await _enter(tester, 'owner.password', 'Fixture1!');
+    await _enter(tester, 'cafe.name', 'Morning Café');
+    await _tap(tester, find.byKey(const Key('owner-auth-submit')));
+    expect(bodies, [
+      {
+        'owner': {
+          'email': 'ari@example.test',
+          'password': 'Fixture1!',
+        },
+        'cafe': {'name': 'Morning Café'},
+      },
+    ]);
+    expect(find.text('Café registered successfully.'), findsOneWidget);
+    expect(find.text('Morning Café'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('overview metric cards align heights and values consistently across layouts', (
+    tester,
+  ) async {
+    final app = _app((request) async {
+      if (request.url.path.endsWith('/sessions')) return _session();
+      if (request.url.path.endsWith('/dashboard')) {
+        return _json({
+          'metrics': {
+            'totalMembers': 126,
+            'recordedPurchases': 48,
+            'totalPurchaseCents': 2475,
+            'totalPointsIssued': 482,
+            'totalPointsRedeemed': 120,
+            'confirmedRedemptions': 24,
+          },
+          'recentActivity': [],
+        });
+      }
+      return _overview(request);
+    });
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(1150, 900));
+    await tester.pumpWidget(app);
+    await _signIn(tester);
+    for (final width in [1150.0, 960.0, 620.0, 360.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 900));
+      await tester.pumpAndSettle();
+      final cards = find.byType(MetricCard);
+      expect(cards, findsNWidgets(6));
+      final rects = [
+        for (var i = 0; i < 6; i++) tester.getRect(cards.at(i)),
+      ];
+      final valueFinder = [
+        find.text('126'),
+        find.text('48'),
+        find.text(r'$24.75'),
+        find.text('482'),
+        find.text('120'),
+        find.text('24'),
+      ];
+      final valueBottoms = [
+        for (final finder in valueFinder) tester.getBottomLeft(finder).dy,
+      ];
+      for (var i = 0; i < 6; i++) {
+        for (var j = i + 1; j < 6; j++) {
+          if ((rects[i].top - rects[j].top).abs() < 1.0) {
+            expect(rects[i].height, closeTo(rects[j].height, 0.5));
+            expect(valueBottoms[i], closeTo(valueBottoms[j], 0.5));
+          }
+        }
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets(
     'staff management refreshes after creation and confirmed deactivation',
     (tester) async {

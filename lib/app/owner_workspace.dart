@@ -426,6 +426,14 @@ class _ManagerWorkspaceState extends State<ManagerWorkspace> {
             ),
             ('Rewards redeemed', metrics['confirmedRedemptions']),
           ];
+          const colors = [
+            PherkColors.smokedBrown,
+            PherkColors.mocha,
+            PherkColors.walnut,
+            PherkColors.umber,
+            PherkColors.mocha,
+            PherkColors.smokedBrown,
+          ];
           return LayoutBuilder(
             builder: (context, constraints) {
               final columns = constraints.maxWidth >= 880
@@ -435,28 +443,41 @@ class _ManagerWorkspaceState extends State<ManagerWorkspace> {
                   : constraints.maxWidth >= 250
                   ? 2
                   : 1;
-              final width =
-                  (constraints.maxWidth - 12 * (columns - 1)) / columns;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
+              if (columns == 1) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < values.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      MetricCard(values[i].$1, values[i].$2, color: colors[i]),
+                    ],
+                  ],
+                );
+              }
+              return Column(
                 children: [
-                  for (var i = 0; i < values.length; i++)
-                    SizedBox(
-                      width: width,
-                      child: MetricCard(
-                        values[i].$1,
-                        values[i].$2,
-                        color: const [
-                          PherkColors.smokedBrown,
-                          PherkColors.mocha,
-                          PherkColors.walnut,
-                          PherkColors.umber,
-                          PherkColors.mocha,
-                          PherkColors.smokedBrown,
-                        ][i],
+                  for (var row = 0; row < values.length; row += columns) ...[
+                    if (row > 0) const SizedBox(height: 12),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var col = 0; col < columns; col++) ...[
+                            if (col > 0) const SizedBox(width: 12),
+                            Expanded(
+                              child: row + col < values.length
+                                  ? MetricCard(
+                                      values[row + col].$1,
+                                      values[row + col].$2,
+                                      color: colors[row + col],
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
+                  ],
                 ],
               );
             },

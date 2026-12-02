@@ -958,24 +958,34 @@ class MetricCard extends StatelessWidget {
     margin: EdgeInsets.zero,
     color: color,
     child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 116),
+      constraints: const BoxConstraints(minHeight: 128),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(label, style: TextStyle(color: PherkColors.coffeeMuted)),
             const SizedBox(height: 8),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                '$value',
-                style: TextStyle(
-                  fontFamily: 'Jakarta',
-                  fontSize: 28,
-                  fontFeatures: pherkNumerals,
-                  fontWeight: FontWeight.w700,
-                  color: PherkColors.coffeeInk,
+            SizedBox(
+              width: double.infinity,
+              height: 36,
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.bottomLeft,
+                  child: Text(
+                    '$value',
+                    style: TextStyle(
+                      fontFamily: 'Jakarta',
+                      fontSize: 28,
+                      height: 1.15,
+                      fontFeatures: pherkNumerals,
+                      fontWeight: FontWeight.w700,
+                      color: PherkColors.coffeeInk,
+                    ),
+                  ),
                 ),
               ),
             ),
